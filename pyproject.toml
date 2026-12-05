@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "elevator-system-simulator"
+version = "1.0.0"
+description = "Deterministic online elevator scheduling simulator"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.9"]
+analytics = ["matplotlib>=3.9"]
+
+[project.scripts]
+elevator-sim = "elevator_system.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["elevator_system*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

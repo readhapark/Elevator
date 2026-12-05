@@ -1,0 +1,130 @@
+import pytest
+
+from elevator_system import Request, simulate
+from elevator_system.config import ALGORITHMS
+
+
+def assigned(result):
+    return [
+        (event.passenger_id, event.elevator_id, event.time)
+        for event in result.events
+        if event.kind == "assigned"
+    ]
+
+
+def test_round_robin_rotation():
+    result = simulate([Request(0, i, 0, 1) for i in range(5)], 3, 2, 2, "round_robin")
+    assert [car for _, car, _ in assigned(result)] == [0, 1, 2, 0, 1]
+
+
+def test_nearest_car_uses_eta_on_route_and_deterministic_ties():
+    requests = [Request(0, "outbound", 0, 9), Request(2, "return", 2, 0)]
+    result = simulate(requests, 2, initial_positions=(0, 5))
+    assert assigned(result) == [("outbound", 0, 0), ("return", 1, 2)]
+    result = simulate([Request(0, "tie", 2, 4)], 2, initial_positions=(1, 1))
+    assert assigned(result) == [("tie", 0, 0)]
+
+
+def test_nearest_car_prefers_zero_added_distance_on_eta_tie():
+    result = simulate(
+        [Request(0, "outbound", 0, 5), Request(1, "shared", 1, 4)],
+        2,
+        initial_positions=(1, 0),
+    )
+    assert assigned(result) == [("outbound", 1, 0), ("shared", 1, 1)]
+
+
+def test_zone_preference_then_fallback_for_cross_zone_requests():
+    result = simulate(
+        [Request(0, "first", 0, 8), Request(0, "second", 0, 8)],
+        2,
+        10,
+        1,
+        "zone_based",
+        initial_positions=(0, 5),
+        zones={0: {1}, 1: {0}},
+    )
+    assert assigned(result) == [("first", 1, 0), ("second", 0, 0)]
+    default = simulate([Request(0, "upper", 8, 0)], 2, 10, 1, "zone_based")
+    assert assigned(default) == [("upper", 1, 0)]
+
+
+@pytest.mark.parametrize("algorithm", ALGORITHMS)
+def test_express_passes_unsupported_floors_with_no_service(algorithm):
+    result = simulate(
+        [Request(0, "a", 0, 5)],
+        num_floors=6,
+        algorithm=algorithm,
+        express_stops={0: {0, 5}},
+    )
+    assert [event.floor for event in result.events if event.kind == "stop"] == [0, 5]
+    assert [row["elevator_0"] for row in result.positions] == [0, 1, 2, 3, 4, 5]
+
+
+@pytest.mark.parametrize("algorithm", ALGORITHMS)
+@pytest.mark.parametrize(("source", "destination"), [(0, 2), (2, 5), (1, 2)])
+def test_unsupported_express_endpoints(algorithm, source, destination):
+    with pytest.raises(ValueError, match="no elevator can serve"):
+        simulate(
+            [Request(0, 1, source, destination)], algorithm=algorithm, express_stops={0: {0, 5}}
+        )
+    result = simulate(
+        [Request(0, 1, source, destination)], 2, algorithm=algorithm, express_stops={0: {0, 5}}
+    )
+    assert assigned(result) == [(1, 1, 0)]
+
+
+def test_capacity_waits_then_unloads_and_boards_in_same_stop():
+    result = simulate(
+        [Request(0, "a", 0, 3), Request(0, "b", 0, 3), Request(0, "c", 3, 0)], max_passengers=2
+    )
+    assert assigned(result) == [("a", 0, 0), ("b", 0, 0), ("c", 0, 3)]
+    assert [(event.kind, event.passenger_id) for event in result.events if event.time == 3] == [
+        ("dropoff", "a"),
+        ("dropoff", "b"),
+        ("assigned", "c"),
+        ("pickup", "c"),
+        ("stop", None),
+    ]
+    assert result.summary["peak_occupancy"] == 2
+    assert result.summary["peak_waiting_queue"] == 3
+    assert result.summary["direction_changes"] == 1
+
+
+def test_route_reserves_space_after_intermediate_dropoff():
+    result = simulate(
+        [Request(0, "a", 0, 3), Request(0, "b", 0, 8), Request(1, "c", 3, 6)], max_passengers=2
+    )
+    assert assigned(result) == [("a", 0, 0), ("b", 0, 0), ("c", 0, 1)]
+    assert result.summary["total_floors_travelled"] == 8
+    by_id = {journey.passenger_id: journey for journey in result.passengers}
+    assert by_id["a"].dropoff_time == by_id["c"].pickup_time
+
+
+def test_no_reservation_when_full_for_entire_requested_segment():
+    result = simulate(
+        [Request(0, "a", 0, 5), Request(0, "b", 2, 4)],
+        max_passengers=1,
+    )
+    assert assigned(result) == [("a", 0, 0), ("b", 0, 5)]
+
+
+@pytest.mark.parametrize(
+    ("fairness", "weight", "threshold", "expected"),
+    [
+        ("fifo", 0, None, "older"),
+        ("efficiency", 0, None, "closer"),
+        ("aging", 0, None, "closer"),
+        ("aging", 2, None, "older"),
+        ("efficiency", 0, 4, "older"),
+    ],
+)
+def test_fairness_priority(fairness, weight, threshold, expected):
+    result = simulate(
+        [Request(0, "blocking", 0, 5), Request(1, "older", 0, 1), Request(5, "closer", 5, 6)],
+        max_passengers=1,
+        fairness=fairness,
+        aging_weight=weight,
+        starvation_threshold=threshold,
+    )
+    assert assigned(result)[1] == (expected, 0, 5)
