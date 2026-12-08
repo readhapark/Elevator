@@ -84,27 +84,37 @@ class Dispatcher:
             "zone_based": lambda: ZoneBased(config),
         }[config.algorithm]()
 
+    def _offer(self, car: Elevator, passenger: Passenger) -> Offer | None:
+        plan = propose(car, passenger.request, prefer_dropoff=self.prefer_dropoff)
+        return Offer(car.elevator_id, plan) if plan is not None else None
+
     def dispatch(
         self, pending: dict[PassengerID, Passenger], elevators: Sequence[Elevator]
     ) -> list[Passenger]:
         assigned = []
+        fifo = self.policy == "fifo"
+        cached_offers: dict[PassengerID, list[Offer | None]] = {}
+        changed_car: int | None = None
         while pending:
             best = None
-            for passenger in pending.values():
-                offers = [
-                    Offer(car.elevator_id, plan)
-                    for car in elevators
-                    if (plan := propose(car, passenger.request, prefer_dropoff=self.prefer_dropoff))
-                    is not None
-                ]
+            for request_id, passenger in pending.items():
+                if fifo or changed_car is None:
+                    candidates = [self._offer(car, passenger) for car in elevators]
+                    if not fifo:
+                        cached_offers[request_id] = candidates
+                else:
+                    # Within this dispatch pass, only the last selected car changed.
+                    candidates = cached_offers[request_id]
+                    candidates[changed_car] = self._offer(elevators[changed_car], passenger)
+                offers = [offer for offer in candidates if offer is not None]
                 if not offers:
                     raise RuntimeError(
                         f"no reservation available for validated request {passenger.request.id!r}"
                     )
-                eta = 0 if self.policy == "fifo" else min(offer.plan.pickup_eta for offer in offers)
+                eta = 0 if fifo else min(offer.plan.pickup_eta for offer in offers)
                 if best is None or eta < best[0]:
                     best = eta, passenger, offers
-                if self.policy == "fifo":
+                if fifo:
                     break
             if best is None:
                 break
@@ -113,6 +123,9 @@ class Dispatcher:
             passenger.assign(selection.elevator_id)
             elevators[selection.elevator_id].route = selection.plan.route
             self.scheduler.assigned(selection.elevator_id)
+            if not fifo:
+                changed_car = selection.elevator_id
+                del cached_offers[passenger.request.id]
             del pending[passenger.request.id]
             assigned.append(passenger)
         return assigned

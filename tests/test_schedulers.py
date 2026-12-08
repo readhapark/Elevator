@@ -1,6 +1,6 @@
 import pytest
 
-from elevator_system import Request, simulate
+from elevator_system import Request, schedulers, simulate
 from elevator_system.config import ALGORITHMS
 
 
@@ -167,3 +167,35 @@ def test_fairness_orders_simultaneous_requests(fairness, expected):
     )
     assert assigned(result)[0] == (expected, 0, 0)
     assert all(tick == 0 for _, _, tick in assigned(result))
+
+
+def test_efficiency_refreshes_only_changed_car_offers_within_a_tick(monkeypatch):
+    calls = []
+    propose = schedulers.propose
+
+    def track_offer(car, request, **options):
+        calls.append((request.id, car.elevator_id, car.floor))
+        return propose(car, request, **options)
+
+    monkeypatch.setattr(schedulers, "propose", track_offer)
+    requests = [
+        Request(0, "a", 0, 2),
+        Request(0, "b", 0, 2),
+        Request(0, "c", 0, 2),
+        Request(1, "later", 1, 2),
+    ]
+    result = simulate(requests, num_elevators=2, max_passengers=1, fairness="efficiency")
+    assert assigned(result)[:3] == [("a", 0, 0), ("b", 1, 0), ("c", 0, 0)]
+    assert calls == [
+        ("a", 0, 0),
+        ("a", 1, 0),
+        ("b", 0, 0),
+        ("b", 1, 0),
+        ("c", 0, 0),
+        ("c", 1, 0),
+        ("b", 0, 0),
+        ("c", 0, 0),
+        ("c", 1, 0),
+        ("later", 0, 1),
+        ("later", 1, 1),
+    ]
