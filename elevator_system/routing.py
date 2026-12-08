@@ -10,6 +10,7 @@ from .models import Elevator, Request, Stop
 class Plan:
     route: tuple[Stop, ...]
     pickup_eta: int
+    dropoff_eta: int
     added_distance: int
 
 
@@ -47,6 +48,7 @@ def evaluate(
     time = elevator.door_left + elevator.travel_left
     previous = origin
     pickup_eta = 0
+    dropoff_eta = 0
     travelled = 0
     for stop in route:
         leg = abs(stop.floor - previous)
@@ -57,12 +59,14 @@ def evaluate(
             return None
         if request.id in stop.pickups:
             pickup_eta = time
+        if request.id in stop.dropoffs:
+            dropoff_eta = time
         time += elevator.door_duration
         previous = stop.floor
-    return Plan(route, pickup_eta, travelled - base_distance)
+    return Plan(route, pickup_eta, dropoff_eta, travelled - base_distance)
 
 
-def propose(elevator: Elevator, request: Request) -> Plan | None:
+def propose(elevator: Elevator, request: Request, *, prefer_dropoff: bool = False) -> Plan | None:
     """Offer on-route pickups or a trip after the current route."""
     if not elevator.can_serve(request):
         return None
@@ -100,6 +104,7 @@ def propose(elevator: Elevator, request: Request) -> Plan | None:
     return min(
         plans,
         key=lambda plan: (
+            plan.dropoff_eta if prefer_dropoff else 0,
             plan.pickup_eta,
             plan.added_distance,
             tuple(stop.floor for stop in plan.route),

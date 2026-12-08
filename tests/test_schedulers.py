@@ -34,6 +34,25 @@ def test_nearest_car_prefers_zero_added_distance_on_eta_tie():
     assert assigned(result) == [("outbound", 1, 0), ("shared", 1, 1)]
 
 
+def test_earliest_dropoff_accepts_longer_wait_for_a_shorter_total_journey():
+    requests = [Request(0, "first", 6, 8), Request(0, "second", 2, 8)]
+    options = dict(num_elevators=2, initial_positions=(1, 0), max_passengers=2, door_duration=2)
+    nearest = simulate(requests, algorithm="nearest_car", **options)
+    earliest = simulate(requests, algorithm="earliest_dropoff", **options)
+    nearest_journey = next(j for j in nearest.passengers if j.passenger_id == "second")
+    earliest_journey = next(j for j in earliest.passengers if j.passenger_id == "second")
+    assert (nearest_journey.elevator_id, nearest_journey.wait_time, nearest_journey.total_time) == (
+        0,
+        1,
+        11,
+    )
+    assert (
+        earliest_journey.elevator_id,
+        earliest_journey.wait_time,
+        earliest_journey.total_time,
+    ) == (1, 2, 10)
+
+
 def test_zone_preference_then_fallback_for_cross_zone_requests():
     result = simulate(
         [Request(0, "first", 0, 8), Request(0, "second", 0, 7)],
