@@ -30,7 +30,6 @@ class SimulationConfig:
     express_stops: Mapping[int, Collection[int]] = field(default_factory=dict)
     zones: Mapping[int, Collection[int]] = field(default_factory=dict)
     fairness: str = "fifo"
-    starvation_threshold: int | None = None
     wait_thresholds: Collection[int] = (10, 30, 60)
 
     def __post_init__(self) -> None:
@@ -45,8 +44,6 @@ class SimulationConfig:
             raise ValueError(
                 f"unknown fairness policy {self.fairness!r}; choose from {FAIRNESS_POLICIES}"
             )
-        if self.starvation_threshold is not None:
-            integer(self.starvation_threshold, "starvation_threshold")
 
         for name in ("express_stops", "zones"):
             mapping = getattr(self, name)

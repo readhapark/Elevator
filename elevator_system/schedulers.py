@@ -71,23 +71,14 @@ class Dispatcher:
 
     def __init__(self, config: SimulationConfig) -> None:
         self.policy = config.fairness
-        self.threshold = config.starvation_threshold
         self.scheduler = {
             "nearest_car": lambda: NearestCar(),
             "round_robin": lambda: RoundRobin(config.num_elevators),
             "zone_based": lambda: ZoneBased(config),
         }[config.algorithm]()
 
-    def priority(self, passenger: Passenger, eta: int, time: int) -> tuple[int, int]:
-        age = time - passenger.request.time
-        if self.threshold is not None and age >= self.threshold:
-            return 0, -age
-        if self.policy == "fifo":
-            return 1, -age
-        return 1, eta
-
     def dispatch(
-        self, pending: dict[PassengerID, Passenger], elevators: Sequence[Elevator], time: int
+        self, pending: dict[PassengerID, Passenger], elevators: Sequence[Elevator]
     ) -> list[Passenger]:
         assigned = []
         while pending:
@@ -103,9 +94,8 @@ class Dispatcher:
                         f"no reservation available for validated request {passenger.request.id!r}"
                     )
                 eta = 0 if self.policy == "fifo" else min(offer.plan.pickup_eta for offer in offers)
-                rank = self.priority(passenger, eta, time)
-                if best is None or rank < best[0]:
-                    best = rank, passenger, offers
+                if best is None or eta < best[0]:
+                    best = eta, passenger, offers
                 if self.policy == "fifo":
                     break
             if best is None:

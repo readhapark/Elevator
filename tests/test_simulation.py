@@ -62,7 +62,6 @@ def test_online_prefix_and_simulation_invariants(algorithm, fairness):
         initial_positions=(0, 2, 4),
         algorithm=algorithm,
         fairness=fairness,
-        starvation_threshold=10,
         travel_time_per_floor=2,
         door_duration=2,
         express_stops={2: {0, 4, 7, 9}},
@@ -151,7 +150,6 @@ def test_validation_requests(request_values, message):
         ({"zones": {0: {20}}}, "zones"),
         ({"door_duration": -1}, "door_duration"),
         ({"travel_time_per_floor": 0}, "travel_time_per_floor"),
-        ({"starvation_threshold": -1}, "starvation_threshold"),
         ({"wait_thresholds": (-1,)}, "wait threshold"),
     ],
 )

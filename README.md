@@ -72,7 +72,6 @@ print(result.summary["wait_time"])
 | `express_stops` | `--express-stops '{"2":[0,5,10,15,19]}'` | All cars serve all floors unless restricted here |
 | `zones` | `--zones '{"0":[0,1],"1":[2,3]}'` | Custom pickup preferences by car for `zone_based`. Omitted cars use automatic zones |
 | `fairness` | `--fairness` | `fifo` or `efficiency` |
-| `starvation_threshold` | `--starvation-threshold` | Disabled by default. Positive thresholds have no effect with immediate reservations |
 | `wait_thresholds` | `--wait-thresholds 10 30 60` | Report the percentage of passengers waiting strictly longer than each threshold |
 
 Express cars may traverse any floor at the usual speed. Passenger service requires permission at both endpoints. Initial positions can be at any valid floor, even when service is restricted there. Validation rejects requests with no eligible car. Journeys use a single car.
@@ -140,7 +139,7 @@ All strategies share a route planner. It tries pickup and drop-off insertions on
 
 FIFO gives the oldest eligible request precedence. Efficiency prioritises the best currently available pickup ETA across cars. The strategy then selects a car for the winning request, which may differ from the car with the best ETA under round robin or zoning. Priority ties preserve arrival order.
 
-Positive starvation thresholds have no effect because assignment happens before any request accrues waiting time. A threshold of zero processes simultaneous requests in arrival order. Existing reservations can still delay boarding.
+All valid requests are assigned on arrival. Existing reservations can still delay boarding.
 
 ## Outputs and metrics
 

@@ -134,19 +134,17 @@ def test_full_car_reserves_off_route_pickup_after_existing_trip():
 
 
 @pytest.mark.parametrize(
-    ("fairness", "threshold", "expected"),
+    ("fairness", "expected"),
     [
-        ("fifo", None, "first"),
-        ("efficiency", None, "closer"),
-        ("efficiency", 0, "first"),
+        ("fifo", "first"),
+        ("efficiency", "closer"),
     ],
 )
-def test_fairness_orders_simultaneous_requests(fairness, threshold, expected):
+def test_fairness_orders_simultaneous_requests(fairness, expected):
     result = simulate(
         [Request(0, "first", 5, 6), Request(0, "closer", 0, 1)],
         max_passengers=1,
         fairness=fairness,
-        starvation_threshold=threshold,
     )
     assert assigned(result)[0] == (expected, 0, 0)
     assert all(tick == 0 for _, _, tick in assigned(result))

@@ -61,7 +61,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--capacity", type=int, default=4)
     parser.add_argument("--algorithm", choices=ALGORITHMS, default="nearest_car")
     parser.add_argument("--fairness", choices=FAIRNESS_POLICIES, default="fifo")
-    parser.add_argument("--starvation-threshold", type=int)
     parser.add_argument("--initial-positions", nargs="+", type=int)
     parser.add_argument("--travel-time", type=int, default=1)
     parser.add_argument("--door-duration", type=int, default=0)
@@ -110,7 +109,6 @@ def main(argv: list[str] | None = None) -> int:
             args.capacity,
             args.algorithm,
             fairness=args.fairness,
-            starvation_threshold=args.starvation_threshold,
             initial_positions=args.initial_positions,
             travel_time_per_floor=args.travel_time,
             door_duration=args.door_duration,

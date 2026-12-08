@@ -91,7 +91,7 @@ class Simulation:
                     Event(time, "dropoff", car.elevator_id, car.floor, identifier, len(car.onboard))
                 )
 
-        for passenger in self.dispatcher.dispatch(self.pending, self.elevators, time):
+        for passenger in self.dispatcher.dispatch(self.pending, self.elevators):
             car = self.elevators[passenger.elevator_id]
             self.events.append(
                 Event(
@@ -167,7 +167,6 @@ def simulate(
     express_stops: Mapping[int, Collection[int]] | None = None,
     zones: Mapping[int, Collection[int]] | None = None,
     fairness: str = "fifo",
-    starvation_threshold: int | None = None,
     wait_thresholds: Collection[int] = (10, 30, 60),
 ) -> SimulationResult:
     """Validate requests and run a deterministic online simulation through the final drop-off."""
@@ -182,7 +181,6 @@ def simulate(
         express_stops={} if express_stops is None else express_stops,
         zones={} if zones is None else zones,
         fairness=fairness,
-        starvation_threshold=starvation_threshold,
         wait_thresholds=wait_thresholds,
     )
     return Simulation(requests, config).run()
