@@ -36,13 +36,14 @@ def test_nearest_car_prefers_zero_added_distance_on_eta_tie():
 
 def test_zone_preference_then_fallback_for_cross_zone_requests():
     result = simulate(
-        [Request(0, "first", 0, 8), Request(0, "second", 0, 8)],
+        [Request(0, "first", 0, 8), Request(0, "second", 0, 7)],
         2,
         10,
         1,
         "zone_based",
         initial_positions=(0, 5),
         zones={0: {1}, 1: {0}},
+        express_stops={1: {0, 8}},
     )
     assert assigned(result) == [("first", 1, 0), ("second", 0, 0)]
     default = simulate([Request(0, "upper", 8, 0)], 2, 10, 1, "zone_based")
@@ -74,21 +75,39 @@ def test_unsupported_express_endpoints(algorithm, source, destination):
     assert assigned(result) == [(1, 1, 0)]
 
 
-def test_capacity_waits_then_unloads_and_boards_in_same_stop():
+def test_shared_stop_unloads_before_boarding():
     result = simulate(
         [Request(0, "a", 0, 3), Request(0, "b", 0, 3), Request(0, "c", 3, 0)], max_passengers=2
     )
-    assert assigned(result) == [("a", 0, 0), ("b", 0, 0), ("c", 0, 3)]
+    assert assigned(result) == [("a", 0, 0), ("b", 0, 0), ("c", 0, 0)]
     assert [(event.kind, event.passenger_id) for event in result.events if event.time == 3] == [
         ("dropoff", "a"),
         ("dropoff", "b"),
-        ("assigned", "c"),
         ("pickup", "c"),
         ("stop", None),
     ]
     assert result.summary["peak_occupancy"] == 2
     assert result.summary["peak_waiting_queue"] == 3
     assert result.summary["direction_changes"] == 1
+
+
+def test_full_car_reserves_on_route_pickup_with_destination_beyond_last_stop():
+    result = simulate(
+        [Request(0, "a", 0, 3), Request(0, "b", 0, 3), Request(1, "c", 3, 6)],
+        max_passengers=2,
+    )
+    reservation = next(
+        event for event in result.events if event.kind == "assigned" and event.passenger_id == "c"
+    )
+    assert (reservation.time, reservation.load) == (1, 2)
+    assert [(event.kind, event.passenger_id) for event in result.events if event.time == 3] == [
+        ("dropoff", "a"),
+        ("dropoff", "b"),
+        ("pickup", "c"),
+        ("stop", None),
+    ]
+    assert result.summary["peak_occupancy"] == 2
+    assert result.summary["total_floors_travelled"] == 6
 
 
 def test_route_reserves_space_after_intermediate_dropoff():
@@ -101,30 +120,33 @@ def test_route_reserves_space_after_intermediate_dropoff():
     assert by_id["a"].dropoff_time == by_id["c"].pickup_time
 
 
-def test_no_reservation_when_full_for_entire_requested_segment():
+def test_full_car_reserves_off_route_pickup_after_existing_trip():
     result = simulate(
-        [Request(0, "a", 0, 5), Request(0, "b", 2, 4)],
+        [Request(0, "a", 0, 5), Request(1, "b", 2, 4)],
         max_passengers=1,
     )
-    assert assigned(result) == [("a", 0, 0), ("b", 0, 5)]
+    assert assigned(result) == [("a", 0, 0), ("b", 0, 1)]
+    assert [(j.passenger_id, j.pickup_time, j.dropoff_time) for j in result.passengers] == [
+        ("a", 0, 5),
+        ("b", 8, 10),
+    ]
+    assert result.summary["peak_occupancy"] == 1
 
 
 @pytest.mark.parametrize(
-    ("fairness", "weight", "threshold", "expected"),
+    ("fairness", "threshold", "expected"),
     [
-        ("fifo", 0, None, "older"),
-        ("efficiency", 0, None, "closer"),
-        ("aging", 0, None, "closer"),
-        ("aging", 2, None, "older"),
-        ("efficiency", 0, 4, "older"),
+        ("fifo", None, "first"),
+        ("efficiency", None, "closer"),
+        ("efficiency", 0, "first"),
     ],
 )
-def test_fairness_priority(fairness, weight, threshold, expected):
+def test_fairness_orders_simultaneous_requests(fairness, threshold, expected):
     result = simulate(
-        [Request(0, "blocking", 0, 5), Request(1, "older", 0, 1), Request(5, "closer", 5, 6)],
+        [Request(0, "first", 5, 6), Request(0, "closer", 0, 1)],
         max_passengers=1,
         fairness=fairness,
-        aging_weight=weight,
         starvation_threshold=threshold,
     )
-    assert assigned(result)[1] == (expected, 0, 5)
+    assert assigned(result)[0] == (expected, 0, 0)
+    assert all(tick == 0 for _, _, tick in assigned(result))

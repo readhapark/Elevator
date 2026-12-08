@@ -83,7 +83,7 @@ def test_online_prefix_and_simulation_invariants(algorithm, fairness):
         changes = [i for i in range(1, len(positions)) if positions[i] != positions[i - 1]]
         assert all(abs(positions[i] - positions[i - 1]) == 1 for i in changes)
         assert all(right - left >= 2 for left, right in zip(changes, changes[1:], strict=False))
-    requests = {request.passenger_id: request for request in changed}
+    requests = {request.id: request for request in changed}
     onboard = [set() for _ in range(3)]
     lifecycle = {identifier: [] for identifier in requests}
     for event in after.events:
@@ -94,12 +94,14 @@ def test_online_prefix_and_simulation_invariants(algorithm, fairness):
         lifecycle[event.passenger_id].append(event.kind)
         request = requests[event.passenger_id]
         assert event.time >= request.time
+        if event.kind == "assigned":
+            assert event.time == request.time
         if event.kind == "pickup":
-            assert event.floor == request.source_floor
+            assert event.floor == request.source
             onboard[event.elevator_id].add(event.passenger_id)
             assert len(onboard[event.elevator_id]) <= 3
         if event.kind == "dropoff":
-            assert event.floor == request.destination_floor
+            assert event.floor == request.dest
             onboard[event.elevator_id].remove(event.passenger_id)
     assert not any(onboard)
     assert all(events == ["assigned", "pickup", "dropoff"] for events in lifecycle.values())
@@ -121,10 +123,10 @@ def test_progress_guard(monkeypatch):
     ("request_values", "message"),
     [
         ((-1, "a", 0, 1), "time"),
-        ((0, "a", -1, 1), "source_floor"),
-        ((0, "a", 0, 10), "destination_floor"),
+        ((0, "a", -1, 1), "source"),
+        ((0, "a", 0, 10), "dest"),
         ((0, "a", 1, 1), "must differ"),
-        ((0, True, 0, 1), "passenger_id"),
+        ((0, True, 0, 1), "id"),
         ((False, "a", 0, 1), "time"),
     ],
 )
@@ -149,7 +151,6 @@ def test_validation_requests(request_values, message):
         ({"zones": {0: {20}}}, "zones"),
         ({"door_duration": -1}, "door_duration"),
         ({"travel_time_per_floor": 0}, "travel_time_per_floor"),
-        ({"aging_weight": float("inf")}, "aging_weight"),
         ({"starvation_threshold": -1}, "starvation_threshold"),
         ({"wait_thresholds": (-1,)}, "wait threshold"),
     ],
@@ -162,8 +163,8 @@ def test_invalid_config(options, message):
 def test_duplicate_id_and_missing_mapping_fields():
     with pytest.raises(ValueError, match="duplicate passenger ID"):
         simulate([Request(0, "a", 0, 1), Request(1, "a", 1, 0)])
-    with pytest.raises(ValueError, match="destination_floor"):
-        simulate([{"time": 0, "source_floor": 0, "passenger_id": "p"}])
+    with pytest.raises(ValueError, match="dest"):
+        simulate([{"time": 0, "source": 0, "id": "p"}])
 
 
 def test_passenger_lifecycle_rejects_invalid_transitions():

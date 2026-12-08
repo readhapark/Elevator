@@ -47,35 +47,34 @@ def evaluate(
     time = elevator.door_left + elevator.travel_left
     previous = origin
     pickup_eta = 0
+    travelled = 0
     for stop in route:
-        time += abs(stop.floor - previous) * elevator.travel_time
+        leg = abs(stop.floor - previous)
+        travelled += leg
+        time += leg * elevator.travel_time
         load += len(stop.pickups) - len(stop.dropoffs)
         if not 0 <= load <= elevator.capacity:
             return None
-        if request.passenger_id in stop.pickups:
+        if request.id in stop.pickups:
             pickup_eta = time
         time += elevator.door_duration
         previous = stop.floor
-    return Plan(route, pickup_eta, distance(origin, route) - base_distance)
+    return Plan(route, pickup_eta, travelled - base_distance)
 
 
 def propose(elevator: Elevator, request: Request) -> Plan | None:
-    """Try compatible insertions and append when a conservative reservation fits."""
+    """Offer on-route pickups or a trip after the current route."""
     if not elevator.can_serve(request):
         return None
     origin = elevator.floor if elevator.next_floor is None else elevator.next_floor
     route = elevator.route
-    pickup = Stop(request.source_floor, pickups=(request.passenger_id,))
-    dropoff = Stop(request.destination_floor, dropoffs=(request.passenger_id,))
+    pickup = Stop(request.source, pickups=(request.id,))
+    dropoff = Stop(request.dest, dropoffs=(request.id,))
     base_distance = distance(origin, route)
-    outstanding = len(elevator.onboard) + sum(len(stop.pickups) for stop in route)
-    can_extend = outstanding < elevator.capacity
     candidates = set()
     for pickup_index in on_path(route, origin, pickup.floor):
         with_pickup = insert_stop(route, pickup_index, pickup)
-        actual = next(
-            i for i, stop in enumerate(with_pickup) if request.passenger_id in stop.pickups
-        )
+        actual = next(i for i, stop in enumerate(with_pickup) if request.id in stop.pickups)
         # A shared journey follows a single directional sweep between its endpoints.
         sign = 1 if dropoff.floor > pickup.floor else -1
         previous = pickup.floor
@@ -88,12 +87,10 @@ def propose(elevator: Elevator, request: Request) -> Plan | None:
                 break
             previous = floor
         else:
-            if can_extend:
-                candidates.add((*with_pickup, dropoff))
+            candidates.add((*with_pickup, dropoff))
 
-    if can_extend:
-        appended = insert_stop(route, len(route), pickup)
-        candidates.add((*appended, dropoff))
+    appended = insert_stop(route, len(route), pickup)
+    candidates.add((*appended, dropoff))
     plans = (
         plan
         for candidate in candidates
@@ -106,8 +103,8 @@ def propose(elevator: Elevator, request: Request) -> Plan | None:
             plan.pickup_eta,
             plan.added_distance,
             tuple(stop.floor for stop in plan.route),
-            tuple(i for i, stop in enumerate(plan.route) if request.passenger_id in stop.pickups),
-            tuple(i for i, stop in enumerate(plan.route) if request.passenger_id in stop.dropoffs),
+            tuple(i for i, stop in enumerate(plan.route) if request.id in stop.pickups),
+            tuple(i for i, stop in enumerate(plan.route) if request.id in stop.dropoffs),
         ),
         default=None,
     )

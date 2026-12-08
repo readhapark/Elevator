@@ -28,16 +28,16 @@ def validate_requests(
                 raise ValueError(f"request {index}: {error}") from error
         else:
             raise ValueError(f"request {index} must be a Request or mapping")
-        identifier = request.passenger_id
+        identifier = request.id
         if type(identifier) not in (int, str) or identifier == "":
-            raise ValueError(f"request {index}: passenger_id must be an integer or nonempty string")
+            raise ValueError(f"request {index}: id must be an integer or nonempty string")
         if identifier in seen:
             raise ValueError(f"duplicate passenger ID {identifier!r}")
         seen.add(identifier)
         integer(request.time, f"request {index} time")
-        config.floor(request.source_floor, f"request {index} source_floor")
-        config.floor(request.destination_floor, f"request {index} destination_floor")
-        if request.source_floor == request.destination_floor:
+        config.floor(request.source, f"request {index} source")
+        config.floor(request.dest, f"request {index} dest")
+        if request.source == request.dest:
             raise ValueError(f"request {index}: source and destination must differ")
         if not any(car.can_serve(request) for car in elevators):
             raise ValueError(f"request {index}: no elevator can serve both endpoints")
@@ -78,7 +78,7 @@ class Simulation:
         while self.future and self.future[0].time == time:
             request = self.future.popleft()
             passenger = Passenger(request)
-            self.pending[request.passenger_id] = self.arrived[request.passenger_id] = passenger
+            self.pending[request.id] = self.arrived[request.id] = passenger
             self.waiting += 1
         self.peak_waiting = max(self.peak_waiting, self.waiting)
 
@@ -99,7 +99,7 @@ class Simulation:
                     "assigned",
                     car.elevator_id,
                     car.floor,
-                    passenger.request.passenger_id,
+                    passenger.request.id,
                     len(car.onboard),
                 )
             )
@@ -167,7 +167,6 @@ def simulate(
     express_stops: Mapping[int, Collection[int]] | None = None,
     zones: Mapping[int, Collection[int]] | None = None,
     fairness: str = "fifo",
-    aging_weight: float = 1.0,
     starvation_threshold: int | None = None,
     wait_thresholds: Collection[int] = (10, 30, 60),
 ) -> SimulationResult:
@@ -183,7 +182,6 @@ def simulate(
         express_stops={} if express_stops is None else express_stops,
         zones={} if zones is None else zones,
         fairness=fairness,
-        aging_weight=aging_weight,
         starvation_threshold=starvation_threshold,
         wait_thresholds=wait_thresholds,
     )

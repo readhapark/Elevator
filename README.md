@@ -12,7 +12,7 @@ source .venv/bin/activate
 python -m pip install -e '.[dev,analytics]'
 
 python main.py --elevators 3 --floors 20 --capacity 8 \
-  --algorithm nearest_car --fairness aging --passengers 100 \
+  --algorithm nearest_car --fairness efficiency --passengers 100 \
   --traffic morning_rush --seed 42 --events --charts --output output/morning
 
 elevator-sim --help
@@ -25,7 +25,7 @@ Use `python -m pip install -e .` for the core and CLI without chart or test depe
 CSV uses the header below. Passenger IDs in CSV are strings, including any leading zeros.
 
 ```csv
-time,passenger_id,source_floor,destination_floor
+time,id,source,dest
 0,P1,0,5
 2,P2,3,8
 4,P3,7,0
@@ -43,9 +43,9 @@ from elevator_system import simulate
 
 result = simulate(
     requests=[
-        {"time": 0, "passenger_id": "P1", "source_floor": 0, "destination_floor": 5},
-        {"time": 2, "passenger_id": "P2", "source_floor": 3, "destination_floor": 8},
-        {"time": 4, "passenger_id": "P3", "source_floor": 7, "destination_floor": 0},
+        {"time": 0, "id": "P1", "source": 0, "dest": 5},
+        {"time": 2, "id": "P2", "source": 3, "dest": 8},
+        {"time": 4, "id": "P3", "source": 7, "dest": 0},
     ],
     num_elevators=3,
     num_floors=10,
@@ -71,9 +71,8 @@ print(result.summary["wait_time"])
 | `door_duration` | `--door-duration` | 0 ticks. Set a positive value to model optional door dwell |
 | `express_stops` | `--express-stops '{"2":[0,5,10,15,19]}'` | All cars serve all floors unless restricted here |
 | `zones` | `--zones '{"0":[0,1],"1":[2,3]}'` | Custom pickup preferences by car for `zone_based`. Omitted cars use automatic zones |
-| `fairness` | `--fairness` | `fifo`, `efficiency` or `aging` |
-| `aging_weight` | `--aging-weight` | 1.0 estimated pickup ticks per tick already waited |
-| `starvation_threshold` | `--starvation-threshold` | Disabled by default. Promotes eligible requests once they reach the threshold |
+| `fairness` | `--fairness` | `fifo` or `efficiency` |
+| `starvation_threshold` | `--starvation-threshold` | Disabled by default. Positive thresholds have no effect with immediate reservations |
 | `wait_thresholds` | `--wait-thresholds 10 30 60` | Report the percentage of passengers waiting strictly longer than each threshold |
 
 Express cars may traverse any floor at the usual speed. Passenger service requires permission at both endpoints. Initial positions can be at any valid floor, even when service is restricted there. Validation rejects requests with no eligible car. Journeys use a single car.
@@ -135,13 +134,13 @@ The engine sorts and validates the input once, then retains future requests in i
 - **Nearest car** uses the earliest predicted pickup, then added floor crossings, then car ID. ETA includes committed travel, queued stops and door intervals. Later requests can change the realised pickup time.
 - **Zone based** prefers a designated car or group according to pickup floor and uses nearest-car scoring within each preference group. Automatic contiguous zones use `floor * num_elevators // num_floors`. Ineligible preferred cars are skipped. The destination can be outside the zone.
 
-All strategies share a route planner. It tries pickup and drop-off insertions on an existing directional sweep. It may extend that sweep or append a new trip when there are fewer outstanding passengers than capacity. For an insertion, a passenger may reserve space freed by an earlier drop-off, even when all seats are currently reserved. Each proposal is checked from the current load through the full route, with drop-offs freeing space before pickups. Adjacent same-floor visits merge to allow shared boarding and unloading. Existing stop order is preserved. Conservative append reservations keep detours bounded, though a broader route search could find more feasible assignments.
+All strategies share a route planner. It tries pickup and drop-off insertions on an existing directional sweep. A pickup on the existing route can reserve space freed by an earlier drop-off, even if the destination extends the route. Every compatible car can also offer a trip after its existing route, once its current and reserved passengers have been dropped off. This lets the dispatcher assign every valid request on its arrival tick. The assignment is binding and the passenger boards when the car reaches the pickup floor. Each proposal is checked from the current load through the full route, with drop-offs freeing space before pickups. Adjacent same-floor visits merge to allow shared boarding and unloading. Existing stop order is preserved. Bursts can create long routes when many passengers reserve places on the same car.
 
 ### Fairness
 
-FIFO gives the oldest eligible request precedence. Efficiency prioritises the best currently available pickup ETA across cars. Aging subtracts `aging_weight * elapsed_wait` from that ETA. The strategy then selects a car for the winning request, which may differ from the car with the best ETA under round robin or zoning. Priority ties preserve arrival order.
+FIFO gives the oldest eligible request precedence. Efficiency prioritises the best currently available pickup ETA across cars. The strategy then selects a car for the winning request, which may differ from the car with the best ETA under round robin or zoning. Priority ties preserve arrival order.
 
-An optional starvation threshold promotes eligible requests oldest first after they reach the threshold. Existing reservations, incompatible floors and unavailable capacity can still delay boarding. The threshold gives priority when a suitable assignment becomes available.
+Positive starvation thresholds have no effect because assignment happens before any request accrues waiting time. A threshold of zero processes simultaneous requests in arrival order. Existing reservations can still delay boarding.
 
 ## Outputs and metrics
 
@@ -171,12 +170,12 @@ python examples/compare_algorithms.py
 python examples/compare_fairness.py
 ```
 
-The default suite uses 18 cases, 3 seeds, 3 schedulers and 3 policies, for 486 runs. It varies 1, 2, 3, 5 and 10 cars, 10, 20 and 50 floors, capacities of 2, 4, 8 and 12, traffic patterns and rates, and a three-car standard versus mixed express fleet. Fleet size and capacity charts use the matched mixed-traffic baseline slices. The express chart compares the same demand and fleet size with one car restricted to express floors. Custom JSON cases can specify `BenchmarkCase` fields. The case name is required.
+The default suite uses 18 cases, 3 seeds, 3 schedulers and 2 policies, for 324 runs. It varies 1, 2, 3, 5 and 10 cars, 10, 20 and 50 floors, capacities of 2, 4, 8 and 12, traffic patterns and rates, and a three-car standard versus mixed express fleet. Fleet size and capacity charts use the matched mixed-traffic baseline slices. The express chart compares the same demand and fleet size with one car restricted to express floors. Custom JSON cases can specify `BenchmarkCase` fields. The case name is required.
 
 ```json
 [
   {"name": "morning", "traffic": "morning_rush", "passengers": 100, "num_floors": 20},
-  {"name": "burst_aging", "traffic": "burst", "aging_weight": 2, "starvation_threshold": 30}
+  {"name": "burst", "traffic": "burst"}
 ]
 ```
 
@@ -184,23 +183,22 @@ Each case and seed generates one workload reused for all strategies and policies
 
 ### Example benchmark results
 
-An earlier 486-run suite on Python 3.12 with one tick of door dwell produced the following scheduler averages across cases, seeds and fairness policies. Wait and journey times are in ticks. P95 and maximum are means of the per-run values.
+The default 324-run suite on Python 3.12 produced the following scheduler averages across cases, seeds and fairness policies. Wait and journey times are in ticks. P95 and maximum are means of the per-run values.
 
 | Scheduler | Mean wait | P95 wait | Max wait | Mean journey | Floors travelled | Utilisation |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Round robin | 27.84 | 62.82 | 78.41 | 38.49 | 355.01 | 86.9% |
-| Nearest car | 21.42 | 50.84 | 63.02 | 32.21 | 296.73 | 83.8% |
-| Zone based | 27.04 | 61.83 | 76.85 | 37.84 | 325.93 | 84.5% |
+| Round robin | 24.88 | 54.92 | 69.11 | 33.43 | 405.24 | 85.5% |
+| Nearest car | 14.26 | 31.43 | 38.42 | 22.81 | 301.84 | 81.7% |
+| Zone based | 35.89 | 87.84 | 105.01 | 44.44 | 407.59 | 73.0% |
 
 | Policy | Mean wait | Median wait | P95 wait | Max wait | Wait std. dev. | Mean journey | Floors travelled | Utilisation |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| FIFO | 25.76 | 23.50 | 57.97 | 71.28 | 18.25 | 36.51 | 328.06 | 85.1% |
-| Efficiency | 25.21 | 22.25 | 59.86 | 74.80 | 18.82 | 35.95 | 324.27 | 84.8% |
-| Aging | 25.33 | 23.13 | 57.65 | 72.20 | 18.31 | 36.08 | 325.34 | 85.2% |
+| FIFO | 24.84 | 21.74 | 57.66 | 70.05 | 17.91 | 33.39 | 371.74 | 80.3% |
+| Efficiency | 25.18 | 21.98 | 58.47 | 71.64 | 18.31 | 33.73 | 371.38 | 79.8% |
 
-Efficiency had the shortest average wait and journey and the highest tail waits in this suite. Aging recovered 2.21 ticks at P95 for an increase of 0.12 ticks in mean wait. FIFO had the lowest average run maximum and wait dispersion. In the separate three-seed nearest-car burst example, adding a 30-tick promotion threshold to efficiency reduced the mean run P95 from 60.70 to 55.98 ticks. All passengers in that burst had the same arrival time, so aging and efficiency ranked them identically before promotion.
+FIFO had a slightly lower mean and P95 wait across this suite. Efficiency travelled slightly fewer floors on average.
 
-The matched mixed-traffic comparison increased the mean wait from 18.82 ticks with three standard cars to 25.16 with two standard cars and one express car. This workload rarely matched both express endpoints. A traffic mix concentrated at express floors could give different results. Nearest car led the default suite on mean wait and distance. Different demand patterns and zone layouts can change the ranking.
+The matched mixed-traffic comparison increased the mean wait from 18.09 ticks with three standard cars to 22.23 with two standard cars and one express car. This workload rarely matched both express endpoints. A traffic mix concentrated at express floors could give different results. Nearest car led the default suite on mean wait and distance. Different demand patterns and zone layouts can change the ranking.
 
 ## Validation and scaling
 

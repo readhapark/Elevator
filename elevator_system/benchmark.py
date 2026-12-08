@@ -24,7 +24,6 @@ class BenchmarkCase:
     arrival_duration: int | None = None
     traffic: str = "mixed"
     express_stops: dict[int, list[int]] = field(default_factory=dict)
-    aging_weight: float = 1.0
     starvation_threshold: int | None = None
 
 
@@ -99,7 +98,6 @@ def run_benchmarks(
                         algorithm,
                         fairness=policy,
                         express_stops=case.express_stops,
-                        aging_weight=case.aging_weight,
                         starvation_threshold=case.starvation_threshold,
                     )
                     seconds = perf_counter() - start
@@ -121,7 +119,6 @@ def run_benchmarks(
                             "traffic": case.traffic,
                             "express": bool(case.express_stops),
                             "express_stops": json.dumps(case.express_stops, sort_keys=True),
-                            "aging_weight": case.aging_weight,
                             "starvation_threshold": case.starvation_threshold,
                             "average_wait": wait["average"],
                             "maximum_wait": wait["max"],

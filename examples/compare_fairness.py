@@ -5,7 +5,6 @@ from elevator_system.benchmark import BenchmarkCase, comparison_table, run_bench
 if __name__ == "__main__":
     cases = [
         BenchmarkCase("burst", traffic="burst"),
-        BenchmarkCase("burst_with_promotion", traffic="burst", starvation_threshold=30),
     ]
     result = run_benchmarks(cases, algorithms=("nearest_car",))
     result.export("output/fairness")
