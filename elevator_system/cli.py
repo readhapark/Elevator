@@ -22,8 +22,8 @@ def read_requests(path: Path) -> list[dict]:
         raise ValueError("request input must use .csv or .json")
     with path.open(newline="", encoding="utf-8-sig") as stream:
         reader = csv.DictReader(stream)
-        numeric = {"time", "source_floor", "destination_floor"}
-        expected = numeric | {"passenger_id"}
+        numeric = {"time", "source", "dest"}
+        expected = numeric | {"id"}
         if (
             len(reader.fieldnames or ()) != len(expected)
             or set(reader.fieldnames or ()) != expected
@@ -61,8 +61,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--capacity", type=int, default=4)
     parser.add_argument("--algorithm", choices=ALGORITHMS, default="nearest_car")
     parser.add_argument("--fairness", choices=FAIRNESS_POLICIES, default="fifo")
-    parser.add_argument("--aging-weight", type=float, default=1.0)
-    parser.add_argument("--starvation-threshold", type=int)
     parser.add_argument("--initial-positions", nargs="+", type=int)
     parser.add_argument("--travel-time", type=int, default=1)
     parser.add_argument("--door-duration", type=int, default=0)
@@ -111,8 +109,6 @@ def main(argv: list[str] | None = None) -> int:
             args.capacity,
             args.algorithm,
             fairness=args.fairness,
-            aging_weight=args.aging_weight,
-            starvation_threshold=args.starvation_threshold,
             initial_positions=args.initial_positions,
             travel_time_per_floor=args.travel_time,
             door_duration=args.door_duration,

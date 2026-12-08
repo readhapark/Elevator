@@ -9,9 +9,9 @@ PassengerID = str | int
 @dataclass(frozen=True, slots=True)
 class Request:
     time: int
-    passenger_id: PassengerID
-    source_floor: int
-    destination_floor: int
+    id: PassengerID
+    source: int
+    dest: int
 
 
 class Status(StrEnum):
@@ -103,7 +103,7 @@ class Elevator:
 
     def can_serve(self, request: Request) -> bool:
         floors = self.permitted_floors
-        return floors is None or {request.source_floor, request.destination_floor} <= floors
+        return floors is None or {request.source, request.dest} <= floors
 
     @property
     def available_capacity(self) -> int:

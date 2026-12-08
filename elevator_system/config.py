@@ -2,7 +2,6 @@
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from math import isfinite
 from types import MappingProxyType
 
 
@@ -14,7 +13,7 @@ def integer(value: object, name: str, minimum: int = 0, maximum: int | None = No
 
 
 ALGORITHMS = ("round_robin", "nearest_car", "zone_based")
-FAIRNESS_POLICIES = ("fifo", "efficiency", "aging")
+FAIRNESS_POLICIES = ("fifo", "efficiency")
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,8 +30,6 @@ class SimulationConfig:
     express_stops: Mapping[int, Collection[int]] = field(default_factory=dict)
     zones: Mapping[int, Collection[int]] = field(default_factory=dict)
     fairness: str = "fifo"
-    aging_weight: float = 1.0
-    starvation_threshold: int | None = None
     wait_thresholds: Collection[int] = (10, 30, 60)
 
     def __post_init__(self) -> None:
@@ -47,14 +44,6 @@ class SimulationConfig:
             raise ValueError(
                 f"unknown fairness policy {self.fairness!r}; choose from {FAIRNESS_POLICIES}"
             )
-        if (
-            type(self.aging_weight) not in (int, float)
-            or self.aging_weight < 0
-            or (isinstance(self.aging_weight, float) and not isfinite(self.aging_weight))
-        ):
-            raise ValueError("aging_weight must be a finite nonnegative number")
-        if self.starvation_threshold is not None:
-            integer(self.starvation_threshold, "starvation_threshold")
 
         for name in ("express_stops", "zones"):
             mapping = getattr(self, name)

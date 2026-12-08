@@ -3,7 +3,6 @@
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass
-from fractions import Fraction
 
 from .config import SimulationConfig
 from .models import Elevator, Passenger, PassengerID
@@ -56,7 +55,7 @@ class ZoneBased(Scheduler):
         self.floors = config.num_floors
 
     def select(self, passenger: Passenger, offers: Sequence[Offer]) -> Offer:
-        floor = passenger.request.source_floor
+        floor = passenger.request.source
         default_owner = floor * self.size // self.floors
 
         def rank(offer: Offer) -> tuple[bool, int, int, int]:
@@ -72,26 +71,14 @@ class Dispatcher:
 
     def __init__(self, config: SimulationConfig) -> None:
         self.policy = config.fairness
-        self.weight = Fraction(config.aging_weight)
-        self.threshold = config.starvation_threshold
         self.scheduler = {
             "nearest_car": lambda: NearestCar(),
             "round_robin": lambda: RoundRobin(config.num_elevators),
             "zone_based": lambda: ZoneBased(config),
         }[config.algorithm]()
 
-    def priority(self, passenger: Passenger, eta: int, time: int) -> tuple[int, int | Fraction]:
-        age = time - passenger.request.time
-        if self.threshold is not None and age >= self.threshold:
-            return 0, -age
-        if self.policy == "fifo":
-            return 1, -age
-        if self.policy == "efficiency":
-            return 1, eta
-        return 1, eta - self.weight * age
-
     def dispatch(
-        self, pending: dict[PassengerID, Passenger], elevators: Sequence[Elevator], time: int
+        self, pending: dict[PassengerID, Passenger], elevators: Sequence[Elevator]
     ) -> list[Passenger]:
         assigned = []
         while pending:
@@ -103,12 +90,12 @@ class Dispatcher:
                     if (plan := propose(car, passenger.request)) is not None
                 ]
                 if not offers:
-                    continue
-                eta = min(offer.plan.pickup_eta for offer in offers)
-                rank = self.priority(passenger, eta, time)
-                if best is None or rank < best[0]:
-                    best = rank, passenger, offers
-                # Arrival order already applies FIFO and its starvation promotion.
+                    raise RuntimeError(
+                        f"no reservation available for validated request {passenger.request.id!r}"
+                    )
+                eta = 0 if self.policy == "fifo" else min(offer.plan.pickup_eta for offer in offers)
+                if best is None or eta < best[0]:
+                    best = eta, passenger, offers
                 if self.policy == "fifo":
                     break
             if best is None:
@@ -118,6 +105,6 @@ class Dispatcher:
             passenger.assign(selection.elevator_id)
             elevators[selection.elevator_id].route = selection.plan.route
             self.scheduler.assigned(selection.elevator_id)
-            del pending[passenger.request.passenger_id]
+            del pending[passenger.request.id]
             assigned.append(passenger)
         return assigned

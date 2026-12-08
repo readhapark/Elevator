@@ -25,7 +25,7 @@ def test_distribution():
 @pytest.mark.parametrize("suffix", ["csv", "json"])
 def test_cli_request_file_and_outputs(tmp_path, suffix):
     path = tmp_path / f"requests.{suffix}"
-    item = {"time": 2, "passenger_id": "007", "source_floor": 0, "destination_floor": 2}
+    item = {"time": 2, "id": "007", "source": 0, "dest": 2}
     if suffix == "json":
         path.write_text(json.dumps([item]), encoding="utf-8")
     else:
@@ -53,11 +53,11 @@ def test_cli_request_file_and_outputs(tmp_path, suffix):
 def test_workloads_are_reproducible_and_within_horizon(pattern):
     first = generate_requests(100, 20, traffic=pattern, arrival_duration=15)
     assert first == generate_requests(100, 20, traffic=pattern, arrival_duration=15)
-    assert len({request.passenger_id for request in first}) == 100
-    assert all(request.source_floor != request.destination_floor for request in first)
+    assert len({request.id for request in first}) == 100
+    assert all(request.source != request.dest for request in first)
     assert all(0 <= request.time < 15 for request in first)
     if pattern == "morning_rush":
-        assert sum(request.source_floor == 0 for request in first) >= 75
+        assert sum(request.source == 0 for request in first) >= 75
     if pattern == "burst":
         assert all(request.time == 0 for request in first)
 
@@ -66,8 +66,8 @@ def test_rate_and_express_comparisons_keep_journeys_matched():
     common = generate_requests(15, 8, arrival_rate=0.5)
     busy = generate_requests(15, 8, arrival_rate=2)
     assert common[-1].time > busy[-1].time
-    assert [r.source_floor for r in common] == [r.source_floor for r in busy]
-    assert [r.destination_floor for r in common] == [r.destination_floor for r in busy]
+    assert [r.source for r in common] == [r.source for r in busy]
+    assert [r.dest for r in common] == [r.dest for r in busy]
 
 
 def test_benchmark_rows_and_exports(tmp_path):

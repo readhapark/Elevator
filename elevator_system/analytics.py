@@ -27,9 +27,9 @@ class Journey:
         request = passenger.request
         pickup, dropoff, car = passenger.pickup_time, passenger.dropoff_time, passenger.elevator_id
         if pickup is None or dropoff is None or car is None:
-            raise RuntimeError(f"incomplete journey for {request.passenger_id!r}")
+            raise RuntimeError(f"incomplete journey for {request.id!r}")
         return cls(
-            request.passenger_id,
+            request.id,
             request.time,
             pickup,
             dropoff,
