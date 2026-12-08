@@ -36,6 +36,11 @@ class NearestCar(Scheduler):
         return min(offers, key=nearest)
 
 
+class EarliestDropoff(Scheduler):
+    def select(self, passenger: Passenger, offers: Sequence[Offer]) -> Offer:
+        return min(offers, key=lambda offer: (offer.plan.dropoff_eta, *nearest(offer)))
+
+
 class RoundRobin(Scheduler):
     def __init__(self, size: int) -> None:
         self.size = size
@@ -71,8 +76,10 @@ class Dispatcher:
 
     def __init__(self, config: SimulationConfig) -> None:
         self.policy = config.fairness
+        self.prefer_dropoff = config.algorithm == "earliest_dropoff"
         self.scheduler = {
-            "nearest_car": lambda: NearestCar(),
+            "nearest_car": NearestCar,
+            "earliest_dropoff": EarliestDropoff,
             "round_robin": lambda: RoundRobin(config.num_elevators),
             "zone_based": lambda: ZoneBased(config),
         }[config.algorithm]()
@@ -87,7 +94,8 @@ class Dispatcher:
                 offers = [
                     Offer(car.elevator_id, plan)
                     for car in elevators
-                    if (plan := propose(car, passenger.request)) is not None
+                    if (plan := propose(car, passenger.request, prefer_dropoff=self.prefer_dropoff))
+                    is not None
                 ]
                 if not offers:
                     raise RuntimeError(

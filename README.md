@@ -65,7 +65,7 @@ print(result.summary["wait_time"])
 | `num_elevators` | `--elevators` | 1 car. The CLI defaults to 3 |
 | `num_floors` | `--floors` | 10 floors numbered from 0. The CLI defaults to 20 |
 | `max_passengers` | `--capacity` | 4 seats per car |
-| `algorithm` | `--algorithm` | `nearest_car`, `round_robin` or `zone_based` |
+| `algorithm` | `--algorithm` | `nearest_car`, `round_robin`, `zone_based` or `earliest_dropoff` |
 | `initial_positions` | `--initial-positions 0 5` | Floor 0 for standard cars, lowest permitted floor for each express car |
 | `travel_time_per_floor` | `--travel-time` | 1 tick per floor crossing |
 | `door_duration` | `--door-duration` | 0 ticks. Set a positive value to model optional door dwell |
@@ -131,6 +131,7 @@ The engine sorts and validates the input once, then retains future requests in i
 
 - **Round robin** rotates through eligible cars after each assignment and skips incompatible cars or cars without a feasible route.
 - **Nearest car** uses the earliest predicted pickup, then added floor crossings, then car ID. ETA includes committed travel, queued stops and door intervals. Later requests can change the realised pickup time.
+- **Earliest drop-off** ranks candidate routes and cars by the estimated time until the new passenger reaches their destination. Pickup ETA, added floor crossings and car ID break ties.
 - **Zone based** prefers a designated car or group according to pickup floor and uses nearest-car scoring within each preference group. Automatic contiguous zones use `floor * num_elevators // num_floors`. Ineligible preferred cars are skipped. The destination can be outside the zone.
 
 All strategies share a route planner. It tries pickup and drop-off insertions on an existing directional sweep. A pickup on the existing route can reserve space freed by an earlier drop-off, even if the destination extends the route. Every compatible car can also offer a trip after its existing route, once its current and reserved passengers have been dropped off. This lets the dispatcher assign every valid request on its arrival tick. The assignment is binding and the passenger boards when the car reaches the pickup floor. Each proposal is checked from the current load through the full route, with drop-offs freeing space before pickups. Adjacent same-floor visits merge to allow shared boarding and unloading. Existing stop order is preserved. Bursts can create long routes when many passengers reserve places on the same car.
@@ -169,7 +170,7 @@ python examples/compare_algorithms.py
 python examples/compare_fairness.py
 ```
 
-The default suite uses 18 cases, 3 seeds, 3 schedulers and 2 policies, for 324 runs. It varies 1, 2, 3, 5 and 10 cars, 10, 20 and 50 floors, capacities of 2, 4, 8 and 12, traffic patterns and rates, and a three-car standard versus mixed express fleet. Fleet size and capacity charts use the matched mixed-traffic baseline slices. The express chart compares the same demand and fleet size with one car restricted to express floors. Custom JSON cases can specify `BenchmarkCase` fields. The case name is required.
+The default suite uses 18 cases, 3 seeds, 4 schedulers and 2 policies, for 432 runs. It varies 1, 2, 3, 5 and 10 cars, 10, 20 and 50 floors, capacities of 2, 4, 8 and 12, traffic patterns and rates, and a three-car standard versus mixed express fleet. Fleet size and capacity charts use the matched mixed-traffic baseline slices. The express chart compares the same demand and fleet size with one car restricted to express floors. Custom JSON cases can specify `BenchmarkCase` fields. The case name is required.
 
 ```json
 [
@@ -182,22 +183,23 @@ Each case and seed generates one workload reused for all strategies and policies
 
 ### Example benchmark results
 
-The default 324-run suite on Python 3.12 produced the following scheduler averages across cases, seeds and fairness policies. Wait and journey times are in ticks. P95 and maximum are means of the per-run values.
+The default 432-run suite on Python 3.12 produced the following scheduler averages across cases, seeds and fairness policies. Wait and journey times are in ticks. P95 and maximum are means of the per-run values.
 
 | Scheduler | Mean wait | P95 wait | Max wait | Mean journey | Floors travelled | Utilisation |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Round robin | 24.88 | 54.92 | 69.11 | 33.43 | 405.24 | 85.5% |
 | Nearest car | 14.26 | 31.43 | 38.42 | 22.81 | 301.84 | 81.7% |
+| Earliest drop-off | 14.26 | 31.43 | 38.42 | 22.81 | 301.84 | 81.7% |
 | Zone based | 35.89 | 87.84 | 105.01 | 44.44 | 407.59 | 73.0% |
 
 | Policy | Mean wait | Median wait | P95 wait | Max wait | Wait std. dev. | Mean journey | Floors travelled | Utilisation |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| FIFO | 24.84 | 21.74 | 57.66 | 70.05 | 17.91 | 33.39 | 371.74 | 80.3% |
-| Efficiency | 25.18 | 21.98 | 58.47 | 71.64 | 18.31 | 33.73 | 371.38 | 79.8% |
+| FIFO | 22.17 | 19.56 | 50.98 | 61.95 | 15.86 | 30.72 | 354.42 | 80.8% |
+| Efficiency | 22.48 | 19.79 | 51.83 | 63.52 | 16.24 | 31.03 | 353.84 | 80.2% |
 
 FIFO had a slightly lower mean and P95 wait across this suite. Efficiency travelled slightly fewer floors on average.
 
-The matched mixed-traffic comparison increased the mean wait from 18.09 ticks with three standard cars to 22.23 with two standard cars and one express car. This workload rarely matched both express endpoints. A traffic mix concentrated at express floors could give different results. Nearest car led the default suite on mean wait and distance. Different demand patterns and zone layouts can change the ranking.
+The matched mixed-traffic comparison increased the mean wait from 15.83 ticks with three standard cars to 20.24 with two standard cars and one express car. This workload rarely matched both express endpoints. A traffic mix concentrated at express floors could give different results. Nearest car and earliest drop-off tied in all 108 matched comparisons with zero door dwell. Candidate routes use a direct sweep after pickup, so the ride estimate is the same floor-crossing time across offers when stops take no extra time. With two ticks of door dwell, nearest car averaged 40.36 ticks per journey compared with 40.83 for earliest drop-off. Earliest drop-off won 24 matched comparisons, tied 43 and lost 41. Its score estimates the new passenger’s journey and does not include delays added to other passengers.
 
 ## Validation and scaling
 
