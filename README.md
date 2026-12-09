@@ -79,7 +79,7 @@ Express cars may traverse any floor at the usual speed. Passenger service requir
 
 ## Simulation model
 
-Each tick starts at the last fully reached floor. The engine releases this tick's requests, unloads cars at service stops, dispatches arrived requests, boards assigned passengers, and records positions. Each car then advances through one door, movement or idle interval. With slow travel, the logged floor remains at the last reached floor until the crossing finishes. A floor crossing in progress commits the car to that adjacent floor. Pickup and drop-off happen within the current tick. By default a car can depart immediately after boarding or unloading and reach the next floor on the following tick. A positive door duration adds stationary ticks after each stop, including after boarding. The log includes one row for every tick from zero through the final drop-off, even when no car moves or no requests arrive.
+Each tick starts at the last fully reached floor. The engine releases this tick's requests, unloads cars at service stops, dispatches arrived requests, boards assigned passengers, and records positions. If any future or active requests remain, each car advances through one door, movement or idle interval and the clock increments. The engine returns the result after logging the final drop-off tick. With slow travel, the logged floor remains at the last reached floor until the crossing finishes. A floor crossing in progress commits the car to that adjacent floor. Pickup and drop-off happen within the current tick. By default a car can depart immediately after boarding or unloading and reach the next floor on the following tick. A positive door duration adds stationary ticks after each stop, including after boarding. The log includes one row for every tick from zero through the final drop-off, even when no car moves or no requests arrive.
 
 ```mermaid
 sequenceDiagram
@@ -90,7 +90,11 @@ sequenceDiagram
     A->>E: Requests with timestamp t
     E->>C: Unload cars at service stops
     E->>D: Arrived unassigned passengers and current cars
-    D->>C: Commit eligible assignments
+    loop For each assignment
+        D->>D: Build or refresh offers and choose the next request and car
+        D->>C: Commit the selected car's route
+    end
+    D-->>E: Assigned passengers for the event log
     E->>C: Board passengers
     E->>E: Log positions at t
     E->>C: Advance one interval if work remains
@@ -98,13 +102,18 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    API["API and CLI"] --> Engine["Simulation engine"]
-    Workload["Seeded generator"] --> Engine
-    Engine --> Dispatcher["Dispatch and priority"]
-    Dispatcher --> Routing["Feasible routes, pickup and drop-off estimates"]
+    Workload["CSV, JSON or seeded workload"] --> CLI["CLI"]
+    CLI --> API["simulate()"]
+    API --> Engine["Simulation engine and arrival queue"]
+    Engine --> Models["Passenger and elevator state"]
+    Engine --> Dispatcher["Request priority and reservation commits"]
+    Dispatcher --> Routing["Feasible routes and estimated costs"]
     Dispatcher --> Strategy["Elevator selection strategy"]
+    Strategy -.->|Route objective| Routing
     Engine --> Analytics["Journey records and metrics"]
-    Analytics --> CSV["CSV, JSON and Matplotlib"]
+    Analytics --> Result["SimulationResult"]
+    Result --> Exports["CSV and JSON exports"]
+    Result --> Charts["Optional Matplotlib charts"]
 ```
 
 ```mermaid
@@ -122,11 +131,10 @@ stateDiagram-v2
         Moving --> DoorOpen
         DoorOpen --> Moving
         DoorOpen --> Idle
-        DoorOpen --> DoorOpen: next stop at same floor
     }
 ```
 
-The engine sorts and validates the input once, then retains future requests in its own deque. The dispatcher sees only arrived passengers and current elevator state. Strategy objects receive a single arrived passenger and the eligible route offers for that passenger. Tests vary future requests and compare the position and event prefixes for every scheduler and fairness policy. A progress guard checks for active passengers with no remaining car work and enforces a conservative completion bound derived from the maximum distance between stops and the number of passenger events.
+The engine validates and sorts the input once, then retains future requests in its own deque. A serviced stop sets the car state to `DoorOpen`. With zero door delay, the stop adds no stationary interval. The dispatcher sees only arrived passengers and current elevator state. Strategy objects receive a single arrived passenger and the eligible route offers for that passenger. Tests vary future requests and compare the position and event prefixes for every scheduler and fairness policy. A progress guard checks for active passengers with no remaining car work and enforces a conservative completion bound derived from the maximum distance between stops and the number of passenger events.
 
 ### Scheduling and capacity
 
@@ -142,7 +150,7 @@ All strategies share a route planner. It tries pickup and drop-off insertions on
 
 FIFO considers simultaneous requests in input order. Efficiency considers the request with the lowest available pickup ETA first. The elevator strategy then selects a car for that request. Its choice can differ from the car that supplied the best pickup ETA. Priority ties preserve input order for requests arriving on the same tick.
 
-All valid requests are assigned on arrival. Existing reservations can still delay boarding.
+After each reservation, the dispatcher updates the selected car’s route. Efficiency reuses the other cars’ offers for the remaining requests on that tick and refreshes only the selected car’s offers. All valid requests are assigned on arrival. Existing reservations can still delay boarding.
 
 ## Outputs and metrics
 
