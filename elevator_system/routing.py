@@ -2,8 +2,11 @@
 
 from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import Literal
 
 from .models import Elevator, Request, Stop
+
+RouteObjective = Literal["pickup", "dropoff", "total_journey"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -12,6 +15,7 @@ class Plan:
     pickup_eta: int
     dropoff_eta: int
     added_distance: int
+    added_journey_time: int | None = None
 
 
 def insert_stop(route: tuple[Stop, ...], index: int, stop: Stop) -> tuple[Stop, ...]:
@@ -41,8 +45,26 @@ def distance(origin: int, route: tuple[Stop, ...]) -> int:
     return sum(abs(right - left) for left, right in zip(floors, floors[1:], strict=False))
 
 
+def scheduled_dropoff_total(elevator: Elevator, origin: int) -> int:
+    """Sum the remaining journey times of everyone already on the route."""
+    elapsed = elevator.door_left + elevator.travel_left
+    total = 0
+    previous = origin
+    for stop in elevator.route:
+        elapsed += abs(stop.floor - previous) * elevator.travel_time
+        total += elapsed * len(stop.dropoffs)
+        elapsed += elevator.door_duration
+        previous = stop.floor
+    return total
+
+
 def evaluate(
-    elevator: Elevator, request: Request, route: tuple[Stop, ...], origin: int, base_distance: int
+    elevator: Elevator,
+    request: Request,
+    route: tuple[Stop, ...],
+    origin: int,
+    base_distance: int,
+    baseline_dropoff_total: int | None,
 ) -> Plan | None:
     load = len(elevator.onboard)
     time = elevator.door_left + elevator.travel_left
@@ -50,6 +72,8 @@ def evaluate(
     pickup_eta = 0
     dropoff_eta = 0
     travelled = 0
+    # Candidate drop-offs include the new passenger and everyone already assigned.
+    added_journey_time = None if baseline_dropoff_total is None else -baseline_dropoff_total
     for stop in route:
         leg = abs(stop.floor - previous)
         travelled += leg
@@ -61,12 +85,16 @@ def evaluate(
             pickup_eta = time
         if request.id in stop.dropoffs:
             dropoff_eta = time
+        if added_journey_time is not None:
+            added_journey_time += time * len(stop.dropoffs)
         time += elevator.door_duration
         previous = stop.floor
-    return Plan(route, pickup_eta, dropoff_eta, travelled - base_distance)
+    return Plan(route, pickup_eta, dropoff_eta, travelled - base_distance, added_journey_time)
 
 
-def propose(elevator: Elevator, request: Request, *, prefer_dropoff: bool = False) -> Plan | None:
+def propose(
+    elevator: Elevator, request: Request, *, objective: RouteObjective = "pickup"
+) -> Plan | None:
     """Offer on-route pickups or a trip after the current route."""
     if not elevator.can_serve(request):
         return None
@@ -75,6 +103,7 @@ def propose(elevator: Elevator, request: Request, *, prefer_dropoff: bool = Fals
     pickup = Stop(request.source, pickups=(request.id,))
     dropoff = Stop(request.dest, dropoffs=(request.id,))
     base_distance = distance(origin, route)
+    baseline = scheduled_dropoff_total(elevator, origin) if objective == "total_journey" else None
     candidates = set()
     for pickup_index in on_path(route, origin, pickup.floor):
         with_pickup = insert_stop(route, pickup_index, pickup)
@@ -98,13 +127,20 @@ def propose(elevator: Elevator, request: Request, *, prefer_dropoff: bool = Fals
     plans = (
         plan
         for candidate in candidates
-        if (plan := evaluate(elevator, request, candidate, origin, base_distance)) is not None
+        if (plan := evaluate(elevator, request, candidate, origin, base_distance, baseline))
+        is not None
     )
+
+    def primary_cost(plan: Plan) -> int:
+        if plan.added_journey_time is not None:
+            return plan.added_journey_time
+        return plan.dropoff_eta if objective == "dropoff" else plan.pickup_eta
+
     # Floor sequences settle equivalent route proposals without comparing mixed ID types.
     return min(
         plans,
         key=lambda plan: (
-            plan.dropoff_eta if prefer_dropoff else 0,
+            primary_cost(plan),
             plan.pickup_eta,
             plan.added_distance,
             tuple(stop.floor for stop in plan.route),

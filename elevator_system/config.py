@@ -12,7 +12,7 @@ def integer(value: object, name: str, minimum: int = 0, maximum: int | None = No
     return value
 
 
-ALGORITHMS = ("round_robin", "nearest_car", "zone_based", "earliest_dropoff")
+ALGORITHMS = ("round_robin", "nearest_car", "zone_based", "earliest_dropoff", "min_total_journey")
 FAIRNESS_POLICIES = ("fifo", "efficiency")
 
 
