@@ -59,6 +59,7 @@ def test_min_total_journey_avoids_delaying_an_existing_passenger():
     earliest = simulate(requests, algorithm="earliest_dropoff", **options)
     combined = simulate(requests, algorithm="min_total_journey", **options)
 
+    assert simulate(requests, **options) == combined
     assert assigned(earliest) == [("existing", 0, 0), ("new", 0, 1)]
     assert assigned(combined) == [("existing", 0, 0), ("new", 1, 1)]
     assert {j.passenger_id: j.total_time for j in earliest.passengers} == {"new": 6, "existing": 14}

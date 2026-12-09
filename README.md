@@ -2,6 +2,8 @@
 
 Elevator is a deterministic Python simulator for comparing online dispatch strategies in a multi-floor building. It models independent elevator movement, shared rides, capacity limits, express cars and queues, and reports both passenger experience and fleet performance.
 
+**Estimated project time** is 10–12 hours.
+
 ## Install and run
 
 Python 3.11 or later is required. The simulation core uses the standard library. Install the development and chart extras to run pytest, Ruff and Matplotlib.
@@ -12,7 +14,7 @@ source .venv/bin/activate
 python -m pip install -e '.[dev,analytics]'
 
 python main.py --elevators 3 --floors 20 --capacity 8 \
-  --algorithm nearest_car --fairness efficiency --passengers 100 \
+  --fairness efficiency --passengers 100 \
   --traffic morning_rush --seed 42 --events --charts --output output/morning
 
 elevator-sim --help
@@ -50,7 +52,6 @@ result = simulate(
     num_elevators=3,
     num_floors=10,
     max_passengers=4,
-    algorithm="nearest_car",
 )
 result.export("output/basic", include_events=True)
 print(result.summary["wait_time"])
@@ -65,7 +66,7 @@ print(result.summary["wait_time"])
 | `num_elevators` | `--elevators` | 1 car. The CLI defaults to 3 |
 | `num_floors` | `--floors` | 10 floors numbered from 0. The CLI defaults to 20 |
 | `max_passengers` | `--capacity` | 4 seats per car |
-| `algorithm` | `--algorithm` | `nearest_car`, `round_robin`, `zone_based`, `earliest_dropoff` or `min_total_journey` |
+| `algorithm` | `--algorithm` | `min_total_journey` (default), `nearest_car`, `round_robin`, `zone_based` or `earliest_dropoff` |
 | `initial_positions` | `--initial-positions 0 5` | Floor 0 for standard cars, lowest permitted floor for each express car |
 | `travel_time_per_floor` | `--travel-time` | 1 tick per floor crossing |
 | `door_duration` | `--door-duration` | 0 ticks. Set a positive value to model optional door dwell |

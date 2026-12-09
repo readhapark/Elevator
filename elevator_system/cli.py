@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from .benchmark import read_cases, run_benchmarks
-from .config import ALGORITHMS, FAIRNESS_POLICIES
+from .config import ALGORITHMS, DEFAULT_ALGORITHM, FAIRNESS_POLICIES
 from .simulation import simulate
 from .visualization import benchmark_charts, simulation_charts
 from .workload import TRAFFIC, generate_requests
@@ -59,7 +59,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--elevators", type=int, default=3)
     parser.add_argument("--floors", type=int, default=20)
     parser.add_argument("--capacity", type=int, default=4)
-    parser.add_argument("--algorithm", choices=ALGORITHMS, default="nearest_car")
+    parser.add_argument(
+        "--algorithm",
+        choices=ALGORITHMS,
+        default=DEFAULT_ALGORITHM,
+        help="elevator selection strategy (default: %(default)s)",
+    )
     parser.add_argument("--fairness", choices=FAIRNESS_POLICIES, default="fifo")
     parser.add_argument("--initial-positions", nargs="+", type=int)
     parser.add_argument("--travel-time", type=int, default=1)
