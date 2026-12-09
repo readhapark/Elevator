@@ -31,7 +31,7 @@ time,id,source,dest
 4,P3,7,0
 ```
 
-JSON accepts an array of objects with the same four fields. The Python API accepts mappings or immutable `Request` objects. JSON and Python IDs can be integers or nonempty strings. IDs must be unique, times must be nonnegative integers, and endpoints must be different and within the building. Input may be unsorted. Requests with equal timestamps retain input order.
+JSON accepts an array of objects with the same four fields. The Python API accepts mappings or immutable `Request` objects. JSON and Python IDs can be integers or nonempty strings. IDs must be unique, times must be nonnegative integers, and endpoints must be different and within the building. Input may be unsorted. Requests with equal timestamps enter the arrival batch in input order. The fairness policy determines the order of assignment within that batch.
 
 ```sh
 python main.py --input requests.csv --elevators 5 --floors 20 --capacity 8 \
@@ -65,13 +65,13 @@ print(result.summary["wait_time"])
 | `num_elevators` | `--elevators` | 1 car. The CLI defaults to 3 |
 | `num_floors` | `--floors` | 10 floors numbered from 0. The CLI defaults to 20 |
 | `max_passengers` | `--capacity` | 4 seats per car |
-| `algorithm` | `--algorithm` | `nearest_car`, `round_robin`, `zone_based` or `earliest_dropoff` |
+| `algorithm` | `--algorithm` | `nearest_car`, `round_robin`, `zone_based`, `earliest_dropoff` or `min_total_journey` |
 | `initial_positions` | `--initial-positions 0 5` | Floor 0 for standard cars, lowest permitted floor for each express car |
 | `travel_time_per_floor` | `--travel-time` | 1 tick per floor crossing |
 | `door_duration` | `--door-duration` | 0 ticks. Set a positive value to model optional door dwell |
 | `express_stops` | `--express-stops '{"2":[0,5,10,15,19]}'` | All cars serve all floors unless restricted here |
 | `zones` | `--zones '{"0":[0,1],"1":[2,3]}'` | Custom pickup preferences by car for `zone_based`. Omitted cars use automatic zones |
-| `fairness` | `--fairness` | `fifo` or `efficiency` |
+| `fairness` | `--fairness` | `fifo` (default) or `efficiency` |
 | `wait_thresholds` | `--wait-thresholds 10 30 60` | Report the percentage of passengers waiting strictly longer than each threshold |
 
 Express cars may traverse any floor at the usual speed. Passenger service requires permission at both endpoints. Initial positions can be at any valid floor, even when service is restricted there. Validation rejects requests with no eligible car. Journeys use a single car.
@@ -100,8 +100,8 @@ flowchart LR
     API["API and CLI"] --> Engine["Simulation engine"]
     Workload["Seeded generator"] --> Engine
     Engine --> Dispatcher["Dispatch and priority"]
-    Dispatcher --> Routing["Route feasibility and pickup ETA"]
-    Dispatcher --> Strategy["Round robin, nearest car or zones"]
+    Dispatcher --> Routing["Feasible routes, pickup and drop-off estimates"]
+    Dispatcher --> Strategy["Elevator selection strategy"]
     Engine --> Analytics["Journey records and metrics"]
     Analytics --> CSV["CSV, JSON and Matplotlib"]
 ```
@@ -132,13 +132,14 @@ The engine sorts and validates the input once, then retains future requests in i
 - **Round robin** rotates through eligible cars after each assignment and skips incompatible cars or cars without a feasible route.
 - **Nearest car** uses the earliest predicted pickup, then added floor crossings, then car ID. ETA includes committed travel, queued stops and door intervals. Later requests can change the realised pickup time.
 - **Earliest drop-off** ranks candidate routes and cars by the estimated time until the new passenger reaches their destination. Pickup ETA, added floor crossings and car ID break ties.
+- **Minimum total journey** ranks routes and cars by the new passenger’s predicted time until drop-off plus any extra journey time for passengers already assigned to the car. Pickup ETA, added floor crossings and car ID break ties. The cost only considers passengers and routes known at assignment time.
 - **Zone based** prefers a designated car or group according to pickup floor and uses nearest-car scoring within each preference group. Automatic contiguous zones use `floor * num_elevators // num_floors`. Ineligible preferred cars are skipped. The destination can be outside the zone.
 
 All strategies share a route planner. It tries pickup and drop-off insertions on an existing directional sweep. A pickup on the existing route can reserve space freed by an earlier drop-off, even if the destination extends the route. Every compatible car can also offer a trip after its existing route, once its current and reserved passengers have been dropped off. This lets the dispatcher assign every valid request on its arrival tick. The assignment is binding and the passenger boards when the car reaches the pickup floor. Each proposal is checked from the current load through the full route, with drop-offs freeing space before pickups. Adjacent same-floor visits merge to allow shared boarding and unloading. Existing stop order is preserved. Bursts can create long routes when many passengers reserve places on the same car.
 
 ### Fairness
 
-FIFO gives the oldest eligible request precedence. Efficiency prioritises the best currently available pickup ETA across cars. The strategy then selects a car for the winning request, which may differ from the car with the best ETA under round robin or zoning. Priority ties preserve arrival order.
+FIFO considers simultaneous requests in input order. Efficiency considers the request with the lowest available pickup ETA first. The elevator strategy then selects a car for that request. Its choice can differ from the car that supplied the best pickup ETA. Priority ties preserve input order for requests arriving on the same tick.
 
 All valid requests are assigned on arrival. Existing reservations can still delay boarding.
 
@@ -170,7 +171,7 @@ python examples/compare_algorithms.py
 python examples/compare_fairness.py
 ```
 
-The default suite uses 18 cases, 3 seeds, 4 schedulers and 2 policies, for 432 runs. It varies 1, 2, 3, 5 and 10 cars, 10, 20 and 50 floors, capacities of 2, 4, 8 and 12, traffic patterns and rates, and a three-car standard versus mixed express fleet. Fleet size and capacity charts use the matched mixed-traffic baseline slices. The express chart compares the same demand and fleet size with one car restricted to express floors. Custom JSON cases can specify `BenchmarkCase` fields. The case name is required.
+The default suite uses 18 cases, 3 seeds, 5 schedulers and 2 policies, for 540 runs. Benchmark cases use the simulation timing defaults, including zero door delay. To set a different door duration, run a single simulation with `--door-duration`. It varies 1, 2, 3, 5 and 10 cars, 10, 20 and 50 floors, capacities of 2, 4, 8 and 12, traffic patterns and rates, and a three-car standard versus mixed express fleet. Fleet size and capacity charts use the matched mixed-traffic baseline slices. The express chart compares the same demand and fleet size with one car restricted to express floors. Custom JSON cases can specify `BenchmarkCase` fields. The case name is required.
 
 ```json
 [
@@ -181,25 +182,30 @@ The default suite uses 18 cases, 3 seeds, 4 schedulers and 2 policies, for 432 r
 
 Each case and seed generates one workload reused for all strategies and policies. `benchmark_results.csv` contains per-run metrics and wall-clock seconds spent in `simulate`, separate from simulated ticks. `benchmark_comparison.csv` averages metrics across runs for each scheduler and policy. Its maximum, median, P95 and standard deviation columns are means of per-run statistics. The box plot pools individual waits. With `--charts`, the simulation generates position, wait histogram and per-car utilisation charts. Benchmark mode generates the seven comparison charts for the default suite.
 
-### Example benchmark results
+### Benchmark results with zero door delay
 
-The default 432-run suite on Python 3.12 produced the following scheduler averages across cases, seeds and fairness policies. Wait and journey times are in ticks. P95 and maximum are means of the per-run values.
+The default suite ran 540 simulations on Python 3.12 with `door_duration=0`. Each scheduler used the same 18 cases and three seeds under both policies. The table averages across cases, seeds and policies. Times are in simulation ticks, and P95 and maximum waits are means of the per-run values.
 
 | Scheduler | Mean wait | P95 wait | Max wait | Mean journey | Floors travelled | Utilisation |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Round robin | 24.88 | 54.92 | 69.11 | 33.43 | 405.24 | 85.5% |
 | Nearest car | 14.26 | 31.43 | 38.42 | 22.81 | 301.84 | 81.7% |
 | Earliest drop-off | 14.26 | 31.43 | 38.42 | 22.81 | 301.84 | 81.7% |
+| Minimum total journey | 14.26 | 31.43 | 38.42 | 22.81 | 301.84 | 81.7% |
 | Zone based | 35.89 | 87.84 | 105.01 | 44.44 | 407.59 | 73.0% |
 
-| Policy | Mean wait | Median wait | P95 wait | Max wait | Wait std. dev. | Mean journey | Floors travelled | Utilisation |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| FIFO | 22.17 | 19.56 | 50.98 | 61.95 | 15.86 | 30.72 | 354.42 | 80.8% |
-| Efficiency | 22.48 | 19.79 | 51.83 | 63.52 | 16.24 | 31.03 | 353.84 | 80.2% |
+#### Minimum total journey by passenger priority
 
-FIFO had a slightly lower mean and P95 wait across this suite. Efficiency travelled slightly fewer floors on average.
+| Priority | Runs | Mean wait | P95 wait | Max wait | Mean journey | Floors travelled | Utilisation |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| FIFO | 54 | 14.15 | 30.95 | 37.67 | 22.70 | 302.46 | 82.1% |
+| Efficiency | 54 | 14.37 | 31.90 | 39.17 | 22.92 | 301.22 | 81.3% |
 
-The matched mixed-traffic comparison increased the mean wait from 15.83 ticks with three standard cars to 20.24 with two standard cars and one express car. This workload rarely matched both express endpoints. A traffic mix concentrated at express floors could give different results. Nearest car and earliest drop-off tied in all 108 matched comparisons with zero door dwell. Candidate routes use a direct sweep after pickup, so the ride estimate is the same floor-crossing time across offers when stops take no extra time. With two ticks of door dwell, nearest car averaged 40.36 ticks per journey compared with 40.83 for earliest drop-off. Earliest drop-off won 24 matched comparisons, tied 43 and lost 41. Its score estimates the new passenger’s journey and does not include delays added to other passengers.
+For minimum total journey, FIFO averaged 0.22 fewer journey ticks and a lower P95 wait. Efficiency used 1.24 fewer floor crossings per run on average.
+
+Nearest car, earliest drop-off and minimum total journey produced identical journey, wait and fleet metrics in all 108 matched case–seed–policy comparisons. With zero door delay, passengers ride directly toward their destinations and stops along an existing route add no time for riders already assigned.
+
+In the two-passenger regression example, both policies gave identical results across the three schedulers with zero door delay. The existing passenger’s trip took 8 ticks and the new passenger’s trip took 2. With two ticks of door delay, minimum total journey reduced their combined journey time from 20 to 18 ticks compared with earliest drop-off.
 
 ## Validation and scaling
 

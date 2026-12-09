@@ -74,16 +74,17 @@ def test_benchmark_rows_and_exports(tmp_path):
     standard = BenchmarkCase("baseline", num_floors=8, passengers=12)
     express = replace(standard, name="express", express_stops={2: [0, 3, 7]})
     result = run_benchmarks([standard, express], seeds=(7, 42), policies=("fifo",))
-    assert len(result.rows) == 16
+    assert len(result.rows) == 20
     assert all(row["runtime_seconds"] > 0 and row["simulation_ticks"] > 0 for row in result.rows)
     assert set(result.waits_by_algorithm) == {
         "round_robin",
         "nearest_car",
         "zone_based",
         "earliest_dropoff",
+        "min_total_journey",
     }
     assert all(len(waits) == 48 for waits in result.waits_by_algorithm.values())
     assert all(row["runs"] == 4 for row in comparison_table(result.rows, ("algorithm",)))
     result.export(tmp_path)
-    assert len((tmp_path / "benchmark_results.csv").read_text().splitlines()) == 17
-    assert len((tmp_path / "benchmark_comparison.csv").read_text().splitlines()) == 5
+    assert len((tmp_path / "benchmark_results.csv").read_text().splitlines()) == 21
+    assert len((tmp_path / "benchmark_comparison.csv").read_text().splitlines()) == 6

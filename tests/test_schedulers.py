@@ -1,7 +1,7 @@
 import pytest
 
 from elevator_system import Request, schedulers, simulate
-from elevator_system.config import ALGORITHMS
+from elevator_system.config import ALGORITHMS, FAIRNESS_POLICIES
 
 
 def assigned(result):
@@ -51,6 +51,43 @@ def test_earliest_dropoff_accepts_longer_wait_for_a_shorter_total_journey():
         earliest_journey.wait_time,
         earliest_journey.total_time,
     ) == (1, 2, 10)
+
+
+def test_min_total_journey_avoids_delaying_an_existing_passenger():
+    requests = [Request(0, "existing", 0, 8), Request(1, "new", 2, 3)]
+    options = dict(num_elevators=2, initial_positions=(0, 7), door_duration=2)
+    earliest = simulate(requests, algorithm="earliest_dropoff", **options)
+    combined = simulate(requests, algorithm="min_total_journey", **options)
+
+    assert assigned(earliest) == [("existing", 0, 0), ("new", 0, 1)]
+    assert assigned(combined) == [("existing", 0, 0), ("new", 1, 1)]
+    assert {j.passenger_id: j.total_time for j in earliest.passengers} == {"new": 6, "existing": 14}
+    assert {j.passenger_id: j.total_time for j in combined.passengers} == {"new": 8, "existing": 10}
+
+
+@pytest.mark.parametrize("fairness", FAIRNESS_POLICIES)
+def test_min_total_journey_matches_nearest_car_in_zero_door_example(fairness):
+    requests = [Request(0, "existing", 0, 8), Request(1, "new", 2, 3)]
+    options = dict(num_elevators=2, initial_positions=(0, 7), door_duration=0, fairness=fairness)
+    nearest = simulate(requests, algorithm="nearest_car", **options)
+    earliest = simulate(requests, algorithm="earliest_dropoff", **options)
+    combined = simulate(requests, algorithm="min_total_journey", **options)
+
+    assert combined == earliest == nearest
+    assert assigned(combined) == [("existing", 0, 0), ("new", 0, 1)]
+    assert {j.passenger_id: j.total_time for j in combined.passengers} == {"new": 2, "existing": 8}
+
+
+def test_min_total_journey_can_choose_a_later_pickup_on_the_same_car():
+    requests = [Request(0, rider, 0, 8) for rider in range(4)] + [Request(1, "new", 2, 3)]
+    options = dict(max_passengers=5, door_duration=2)
+    earliest = simulate(requests, algorithm="earliest_dropoff", **options)
+    combined = simulate(requests, algorithm="min_total_journey", **options)
+
+    assert assigned(combined)[-1] == ("new", 0, 1)
+    assert sum(j.total_time for j in earliest.passengers) == 62
+    assert sum(j.total_time for j in combined.passengers) == 60
+    assert combined.summary["peak_occupancy"] == 4
 
 
 def test_zone_preference_then_fallback_for_cross_zone_requests():

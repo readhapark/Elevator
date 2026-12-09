@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from .config import SimulationConfig
 from .models import Elevator, Passenger, PassengerID
-from .routing import Plan, propose
+from .routing import Plan, RouteObjective, propose
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,6 +17,8 @@ class Offer:
 
 class Scheduler(ABC):
     """Choose from eligible offers built for one arrived request."""
+
+    objective: RouteObjective = "pickup"
 
     @abstractmethod
     def select(self, passenger: Passenger, offers: Sequence[Offer]) -> Offer:
@@ -37,8 +39,22 @@ class NearestCar(Scheduler):
 
 
 class EarliestDropoff(Scheduler):
+    objective: RouteObjective = "dropoff"
+
     def select(self, passenger: Passenger, offers: Sequence[Offer]) -> Offer:
         return min(offers, key=lambda offer: (offer.plan.dropoff_eta, *nearest(offer)))
+
+
+class MinTotalJourney(Scheduler):
+    objective: RouteObjective = "total_journey"
+
+    def select(self, passenger: Passenger, offers: Sequence[Offer]) -> Offer:
+        def rank(offer: Offer) -> tuple[int, int, int, int]:
+            cost = offer.plan.added_journey_time
+            assert cost is not None
+            return cost, *nearest(offer)
+
+        return min(offers, key=rank)
 
 
 class RoundRobin(Scheduler):
@@ -76,16 +92,16 @@ class Dispatcher:
 
     def __init__(self, config: SimulationConfig) -> None:
         self.policy = config.fairness
-        self.prefer_dropoff = config.algorithm == "earliest_dropoff"
         self.scheduler = {
             "nearest_car": NearestCar,
             "earliest_dropoff": EarliestDropoff,
+            "min_total_journey": MinTotalJourney,
             "round_robin": lambda: RoundRobin(config.num_elevators),
             "zone_based": lambda: ZoneBased(config),
         }[config.algorithm]()
 
     def _offer(self, car: Elevator, passenger: Passenger) -> Offer | None:
-        plan = propose(car, passenger.request, prefer_dropoff=self.prefer_dropoff)
+        plan = propose(car, passenger.request, objective=self.scheduler.objective)
         return Offer(car.elevator_id, plan) if plan is not None else None
 
     def dispatch(
