@@ -13,6 +13,7 @@ def integer(value: object, name: str, minimum: int = 0, maximum: int | None = No
 
 
 ALGORITHMS = ("round_robin", "nearest_car", "zone_based", "earliest_dropoff", "min_total_journey")
+DEFAULT_ALGORITHM = "min_total_journey"
 FAIRNESS_POLICIES = ("fifo", "efficiency")
 
 
@@ -23,7 +24,7 @@ class SimulationConfig:
     num_elevators: int = 1
     num_floors: int = 10
     max_passengers: int = 4
-    algorithm: str = "nearest_car"
+    algorithm: str = DEFAULT_ALGORITHM
     initial_positions: Sequence[int] | None = None
     travel_time_per_floor: int = 1
     door_duration: int = 0

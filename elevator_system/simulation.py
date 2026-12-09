@@ -4,7 +4,7 @@ from collections import deque
 from collections.abc import Collection, Iterable, Mapping, Sequence
 
 from .analytics import Journey, SimulationResult, summarize
-from .config import SimulationConfig, integer
+from .config import DEFAULT_ALGORITHM, SimulationConfig, integer
 from .models import Elevator, Event, Passenger, PassengerID, Request
 from .schedulers import Dispatcher
 
@@ -159,7 +159,7 @@ def simulate(
     num_elevators: int = 1,
     num_floors: int = 10,
     max_passengers: int = 4,
-    algorithm: str = "nearest_car",
+    algorithm: str = DEFAULT_ALGORITHM,
     *,
     initial_positions: Sequence[int] | None = None,
     travel_time_per_floor: int = 1,
